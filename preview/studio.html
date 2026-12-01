@@ -48,6 +48,10 @@ a{color:var(--ochre)}
 .pager{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
 .pager .btn{min-height:34px;padding:4px 12px}
 .tiles{flex:1;min-height:0;display:grid;gap:clamp(8px,1.4vw,16px);grid-template-columns:repeat(var(--c),minmax(0,1fr));grid-template-rows:repeat(var(--r),minmax(0,1fr))}
+.tw{min-height:0;display:flex;position:relative}
+.tw .tile{flex:1;min-width:0}
+.tdel{position:absolute;right:6px;top:6px;font:500 12px/1 var(--body,inherit);color:var(--bad);background:rgba(20,17,15,.85);border:1px solid rgba(224,122,98,.45);border-radius:2px;padding:5px 8px;cursor:pointer}
+.tdel:hover,.tdel:focus-visible{background:var(--bad);color:#1C1917}
 .tile{min-height:0;display:flex;flex-direction:column;gap:4px;background:none;border:1px solid transparent;padding:6px;text-align:left;border-radius:2px}
 .tile:hover,.tile:focus-visible{border-color:var(--line)}
 .tile .pic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
@@ -326,14 +330,14 @@ function drawList(){
   page = Math.min(page, pages - 1);
   const t = $("#tiles"); t.style.setProperty("--c", c); t.style.setProperty("--r", r);
   const items = data.works.slice(page*per, page*per + per);
-  t.innerHTML = `<button class="tile add" type="button" data-new><span>+ Add a painting</span></button>` + items.map(a => `
+  t.innerHTML = `<button class="tile add" type="button" data-new><span>+ Add a painting</span></button>` + items.map(a => `<div class="tw">
     <button class="tile" type="button" data-slug="${a.slug}"><div class="pic"><img src="${src(a)}" alt=""></div>
-    <div class="t">${esc(a.title)}</div><div class="p">${a.status==="sold" ? "Sold" : a.status==="study" ? "Not for sale" : `<b>${inr(a.price)}</b>`}${a.prints ? " · prints" : ""}</div></button>`).join("");
+    <div class="t">${esc(a.title)}</div><div class="p">${a.status==="sold" ? "Sold" : a.status==="study" ? "Not for sale" : `<b>${inr(a.price)}</b>`}${a.prints ? " · prints" : ""}</div></button><button class="tdel" type="button" data-del="${a.slug}" aria-label="Delete ${esc(a.title)}">Delete</button></div>`).join("");
   $("#pager").innerHTML = pages > 1 ? `<button class="btn" type="button" data-pg="-1" ${page?"":"disabled"} aria-label="Previous page">‹</button><span>${page+1} / ${pages}</span><button class="btn" type="button" data-pg="1" ${page<pages-1?"":"disabled"} aria-label="Next page">›</button>` : "";
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 $("#pager").addEventListener("click", e => { const b = e.target.closest("[data-pg]"); if(b){ page += +b.dataset.pg; drawList(); } });
-$("#tiles").addEventListener("click", e => { const b = e.target.closest(".tile"); if(!b) return; openEdit(b.dataset.slug ? data.works.find(a => a.slug === b.dataset.slug) : null); });
+$("#tiles").addEventListener("click", e => { const d = e.target.closest("[data-del]"); if(d){ delWork(data.works.find(a => a.slug === d.dataset.del)); return; } const b = e.target.closest(".tile"); if(!b) return; openEdit(b.dataset.slug ? data.works.find(a => a.slug === b.dataset.slug) : null); });
 
 /* ---------- edit one painting ---------- */
 function openEdit(a){
@@ -430,17 +434,28 @@ $("#form").addEventListener("submit", async e => {
   finally{ $("#save").disabled = false; $("#save").textContent = "Save"; }
 });
 
-$("#del").addEventListener("click", async () => {
-  if(!cur) return;
-  if(((data.site && data.site.home) || ON_HOME).includes(cur.slug)) return toast("This one hangs on the home wall, so it cannot be deleted. Mark it Sold or Not for sale instead.", true);
-  if(!confirm(`Delete "${cur.title}" from the website? This cannot be undone.`)) return;
+/* delete a painting; if it hangs on the home wall, another painting takes its place there (Ritik 1 Dec: delete must always be possible) */
+async function delWork(a){
+  if(!a) return;
+  const home = [...((data.site && data.site.home) || ON_HOME)], at = home.indexOf(a.slug);
+  let swap = null;
+  if(at >= 0){
+    swap = data.works.find(w => w.slug !== a.slug && !home.includes(w.slug));
+    if(!swap) return toast("This one hangs on the home wall and there is no other painting to put there. Add a painting first.", true);
+  }
+  const msg = `Delete "${a.title}" and its photo from the website? This cannot be undone.` + (swap ? `
+
+It hangs on the home wall, so "${swap.title}" will hang there instead.` : "");
+  if(!confirm(msg)) return;
   try{
-    const next = structuredClone(data); next.works = next.works.filter(a => a.slug !== cur.slug);
+    const next = structuredClone(data); next.works = next.works.filter(w => w.slug !== a.slug);
+    if(swap){ home[at] = swap.slug; next.site = next.site || {}; next.site.home = home; }
     await saveArt(next);
-    if(cur.img){ api("/api/img/" + cur.img, {method:"DELETE"}).catch(()=>{}); api("/api/img/" + cur.img + "-sm", {method:"DELETE"}).catch(()=>{}); }
-    toast("Deleted."); show("list");
+    if(a.img){ api("/api/img/" + a.img, {method:"DELETE"}).catch(()=>{}); api("/api/img/" + a.img + "-sm", {method:"DELETE"}).catch(()=>{}); }
+    toast(swap ? `Deleted. "${swap.title}" now hangs on the home wall.` : "Deleted."); show("list");
   }catch(err){ toast(err.message, true); }
-});
+}
+$("#del").addEventListener("click", () => delWork(cur));
 
 /* ---------- print prices ---------- */
 function drawPrices(){

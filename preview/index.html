@@ -724,7 +724,7 @@ function drawFramed(ctx, art, x, y, w, h, frame, pxPerCm){
 async function drawHome(){
   const c = $("#homeCanvas"), r = c.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio||1);
   c.width = r.width*dpr; c.height = r.height*dpr; const ctx = c.getContext("2d");
-  const a = bySlug["grief"];
+  const a = bySlug["grief"]; if(!a) return;
   let room, art;
   try{ [room, art] = await Promise.all([loadImg(GALLERY.src), loadImg("img/grief.webp")]); }catch(e){ room = null; art = await loadImg("img/grief.webp"); }
   if(!room || !GALLERY.px[1]){ /* fallback: a plain umber wall */
