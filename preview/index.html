@@ -1063,7 +1063,11 @@ function route(){
   
 }
 addEventListener("hashchange", route);
-let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { route(); drawWall(); }, 120); });
+/* the phone keyboard shrinks the screen: never redraw while someone is typing, or the box is rebuilt and the keyboard closes */
+let rt, lastW = innerWidth; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => {
+  const typing = document.activeElement && document.activeElement.matches("input,textarea,select");
+  if(typing && innerWidth === lastW) return;
+  lastW = innerWidth; route(); drawWall(); }, 120); });
 addEventListener("keydown", e => {
   if(e.key==="Escape"){ $("#zoom").classList.remove("on"); $("#wall").classList.remove("on"); }
   if(current && $("#v-work").classList.contains("on") && !$("#wall").classList.contains("on")){ if(e.key==="ArrowRight") step(1); if(e.key==="ArrowLeft") step(-1); }
