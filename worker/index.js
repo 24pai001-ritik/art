@@ -7,6 +7,17 @@ export class Store extends DurableObject {
   async get(k) { return (await this.ctx.storage.get(k)) ?? null; }
   async put(k, v) { await this.ctx.storage.put(k, v); }
   async del(k) { await this.ctx.storage.delete(k); }
+  async list(prefix) { return [...(await this.ctx.storage.list({ prefix })).values()]; }
+  /* order numbers JJ-1001, JJ-1002, ... */
+  async nextId() { const n = ((await this.ctx.storage.get("orderseq")) || 1000) + 1; await this.ctx.storage.put("orderseq", n); return "JJ-" + n; }
+  /* new orders per IP: at most 10 an hour */
+  async orderTry(ip) {
+    const k = "ord:" + ip, now = Date.now();
+    let r = (await this.ctx.storage.get(k)) || { n: 0, t: now };
+    if (now - r.t > 3600e3) r = { n: 0, t: now };
+    r.n++; await this.ctx.storage.put(k, r);
+    return r.n <= 10;
+  }
   /* login attempts per IP: at most 8 wrong tries in 15 minutes */
   async tries(ip, failed) {
     const k = "fail:" + ip, now = Date.now();
@@ -83,7 +94,7 @@ const UPI = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z0-9]{2,64}$/;
 const opt = (v, max) => v === "" || str(v, max);
 const link = v => v === "" || (typeof v === "string" && v.length <= 300 && /^https:\/\/[^\s<>"']+$/.test(v));
 /* Real payments stay OFF until orders are saved and Ritik gives the word (26 Nov 2026). Only this line turns them on. */
-const ALLOW_LIVE_PAY = false;
+const ALLOW_LIVE_PAY = true; /* switched on 3 Dec 2026 on Ritik's word, together with saved orders */
 function cleanSite(s, slugs) {
   if (!s || typeof s !== "object") return null;
   const o = {};
@@ -102,7 +113,7 @@ function cleanSite(s, slugs) {
   const p = s.pay;
   if (!p || !(p.upi === "" || (typeof p.upi === "string" && UPI.test(p.upi))) || !opt(p.payee, 60) || !(p.qr === "" || (typeof p.qr === "string" && NAME.test(p.qr)))) return null;
   if (!Array.isArray(p.methods) || p.methods.length > 3 || !p.methods.every(m => m && str(m.name, 40) && opt(m.text, 200) && link(m.url))) return null;
-  o.pay = { upi: p.upi, payee: p.payee.trim(), qr: p.qr, methods: p.methods.map(m => ({ name: m.name.trim(), text: m.text.trim(), url: m.url })), live: ALLOW_LIVE_PAY && p.live === true };
+  o.pay = { upi: p.upi, payee: p.payee.trim(), qr: p.qr, methods: p.methods.map(m => ({ name: m.name.trim(), text: m.text.trim(), url: m.url })), live: ALLOW_LIVE_PAY };
   return o;
 }
 function imgType(buf) {
@@ -113,9 +124,39 @@ function imgType(buf) {
   return null;
 }
 
+/* a buyer's order: prices always come from the saved art, never from the browser */
+const OPEN = ["awaiting", "claimed"], HOLD = 24 * 3600e3;
+async function makeOrder(b, s, art) {
+  const by = b && b.buyer;
+  if (!by || !str(by.name, 80) || typeof by.phone !== "string" || !/^[0-9 +]{10,14}$/.test(by.phone) || typeof by.email !== "string" || !/^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[a-z]{2,}$/i.test(by.email.trim())
+    || !str(by.addr, 300) || !str(by.city, 60) || typeof by.pin !== "string" || !/^[0-9]{6}$/.test(by.pin)) return { error: "Please check your name, phone, email and address." };
+  if (!Array.isArray(b.items) || !b.items.length || b.items.length > 20) return { error: "Your cart is empty." };
+  const open = (await s.list("order:")).filter(o => OPEN.includes(o.status) && Date.now() - o.at < HOLD);
+  const items = [], origs = new Set();
+  for (const it of b.items) {
+    const w = it && art.works.find(x => x.slug === it.slug);
+    if (!w) return { error: "A work in your cart is no longer on the site. Please remove it." };
+    if (it.type === "original") {
+      if (w.status !== "available" || !Number.isInteger(w.price)) return { error: `"${w.title}" is no longer for sale. Please remove it.` };
+      if (origs.has(w.slug)) continue;
+      if (open.some(o => o.items.some(x => x.type === "original" && x.slug === w.slug))) return { error: `Someone is paying for "${w.title}" right now. It is held for them for 24 hours.` };
+      origs.add(w.slug); items.push({ type: "original", slug: w.slug, title: w.title, label: "Original", price: w.price });
+    } else if (it.type === "print") {
+      const pr = w.prints && art.prints.find(x => x.name === it.size);
+      if (!pr) return { error: `That print size of "${w.title}" is not sold any more. Please remove it.` };
+      items.push({ type: "print", slug: w.slug, title: w.title, label: "Print, " + pr.name, price: pr.price });
+    } else return { error: "Something in your cart is not right." };
+  }
+  const sub = items.reduce((t, x) => t + x.price, 0), shipping = art.shipping;
+  return { id: await s.nextId(), at: Date.now(), status: "awaiting", items, sub, shipping, total: sub + shipping, utr: "",
+    buyer: { name: by.name.trim(), phone: by.phone.trim(), email: by.email.trim(), addr: by.addr.trim(), city: by.city.trim(), pin: by.pin } };
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), p = url.pathname, M = req.method;
+    /* the saved art, or the starting seed when nothing has been saved yet */
+    const artOf = async s => (await s.get("art")) || (await (await env.ASSETS.fetch(new Request(url.origin + "/data/seed.json"))).json());
 
     /* uploaded pictures: /img/<name>.webp when no file of that name is in ./preview */
     const im = /^\/img\/([a-z0-9-]{1,80})\.webp$/.exec(p);
@@ -128,8 +169,8 @@ export default {
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(req);
 
     if (p === "/api/art" && M === "GET") {
-      let d = await store(env).get("art");
-      if (!d) d = await (await env.ASSETS.fetch(new Request(url.origin + "/data/seed.json"))).json();
+      let d = await artOf(store(env));
+      if (d.site && d.site.pay) d = { ...d, site: { ...d.site, pay: { ...d.site.pay, live: ALLOW_LIVE_PAY } } };
       /* payment details are not shown to visitors until real payments are switched on */
       if (d.site && d.site.pay && !d.site.pay.live && !(await authed(req, env))) d = { ...d, site: { ...d.site, pay: { live: false, methods: [] } } };
       return json(d);
@@ -153,7 +194,62 @@ export default {
     if (p === "/api/logout" && M === "POST")
       return json({ ok: true }, 200, { "set-cookie": "studio=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict" });
 
+    /* ---------- buyer orders ---------- */
+    if (p === "/api/order" && M === "POST") {
+      if (!ALLOW_LIVE_PAY) return json({ error: "Orders are not open yet." }, 503);
+      const s = store(env);
+      if (!(await s.orderTry(req.headers.get("cf-connecting-ip") || "x"))) return json({ error: "Too many orders. Try again in an hour." }, 429);
+      let b = {};
+      try { b = await req.json(); } catch (e) {}
+      const r = await makeOrder(b, s, await artOf(s));
+      if (r.error) return json({ error: r.error }, 400);
+      await s.put("order:" + r.id, r);
+      return json({ id: r.id, total: r.total });
+    }
+    const paid = /^\/api\/order\/(JJ-\d{4,7})\/paid$/.exec(p);
+    if (paid && M === "POST") {
+      let b = {};
+      try { b = await req.json(); } catch (e) {}
+      const s = store(env), o = await s.get("order:" + paid[1]);
+      if (!o || typeof b.email !== "string" || b.email.trim().toLowerCase() !== o.buyer.email.toLowerCase()) return json({ error: "That order was not found." }, 404);
+      if (typeof b.utr !== "string" || !/^[0-9]{12}$/.test(b.utr)) return json({ error: "The UPI reference has 12 digits." }, 400);
+      if (o.status !== "awaiting" && o.status !== "claimed") return json({ error: "This order is already closed." }, 409);
+      o.utr = b.utr; o.status = "claimed"; o.claimedAt = Date.now();
+      await s.put("order:" + o.id, o);
+      return json({ ok: true });
+    }
+
     if (!(await authed(req, env))) return json({ error: "Please log in again." }, 401);
+
+    if (p === "/api/orders" && M === "GET") {
+      const all = await store(env).list("order:");
+      all.sort((a, b) => b.at - a.at);
+      return json({ orders: all });
+    }
+    const od = /^\/api\/orders\/(JJ-\d{4,7})$/.exec(p);
+    if (od && M === "PUT") {
+      let b = {};
+      try { b = await req.json(); } catch (e) {}
+      const s = store(env), o = await s.get("order:" + od[1]);
+      if (!o) return json({ error: "That order was not found." }, 404);
+      const NEXT = { paid: ["awaiting", "claimed"], shipped: ["paid"], cancelled: ["awaiting", "claimed", "paid"] };
+      if (!NEXT[b.status] || !NEXT[b.status].includes(o.status)) return json({ error: "That step is not possible for this order." }, 400);
+      if (b.status === "shipped") { if (!str(b.tracking, 80)) return json({ error: "Add the courier tracking number." }, 400); o.tracking = b.tracking.trim(); }
+      const was = o.status;
+      o.status = b.status; o[b.status + "At"] = Date.now();
+      /* a paid order that is cancelled puts its originals back on sale */
+      if (b.status === "cancelled" && was === "paid") {
+        const art = await artOf(s);
+        { let ch = false; for (const it of o.items) { const w = it.type === "original" && art.works.find(x => x.slug === it.slug); if (w && w.status === "sold") { w.status = "available"; ch = true; } } if (ch) await s.put("art", art); }
+      }
+      /* an original that is paid for is marked Sold on the site */
+      if (b.status === "paid") {
+        const art = await artOf(s);
+        { let ch = false; for (const it of o.items) { const w = it.type === "original" && art.works.find(x => x.slug === it.slug); if (w && w.status === "available") { w.status = "sold"; ch = true; } } if (ch) await s.put("art", art); }
+      }
+      await s.put("order:" + o.id, o);
+      return json({ ok: true, order: o });
+    }
 
     if (p === "/api/art" && M === "PUT") {
       let d;

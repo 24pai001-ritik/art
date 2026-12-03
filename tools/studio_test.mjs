@@ -35,7 +35,7 @@ try {
   r = await fetch(B + "/img/grief.webp"); ok(r.status === 200 && (await r.arrayBuffer()).byteLength > 10000, "static picture still served");
 
   r = await fetch(B + "/api/art"); let pub = await r.json();
-  ok(pub.site && pub.site.home.length === 7 && pub.site.pay.live === false && pub.site.pay.upi === undefined, "visitors get site settings without pay details");
+  ok(pub.site && pub.site.home.length === 7 && pub.site.pay.live === true, "visitors get site settings, real payments on");
   d = await (await fetch(B + "/api/art", { headers: C })).json();
   ok(d.site && d.site.pay.upi === "" && d.site.about.order.length === 3, "studio gets the full site settings");
   d.works[0].price = 25000;
@@ -57,8 +57,8 @@ try {
   r = await put(s1); ok(r.status === 200, "save site settings");
   const d3 = await (await fetch(B + "/api/art", { headers: C })).json();
   ok(d3.site.home[3] === "test-new" && d3.site.frame.tex === "primed" && d3.works[1].fcolor === "#112233" && d3.works[1].ftex === "plain" && d3.works[2].fstyle === "gilt" && d3.site.about.order[0] === "approach" && d3.site.pay.upi === "jomy.art@okaxis" && d3.site.pay.methods.length === 2, "site settings read back");
-  ok(d3.site.pay.live === false, "real payments stay off even when sent as on");
-  const pub2 = await (await fetch(B + "/api/art")).json(); ok(pub2.site.pay.upi === undefined && pub2.site.home[3] === "test-new", "visitors still don't see pay details");
+  ok(d3.site.pay.live === true, "real payments on (set by the server switch)");
+  const pub2 = await (await fetch(B + "/api/art")).json(); ok(pub2.site.pay.upi === "jomy.art@okaxis" && pub2.site.home[3] === "test-new", "visitors see the UPI ID once payments are on");
   const bad1 = structuredClone(d3); bad1.site.pay.methods = [{ name: "x", text: "", url: "javascript:alert(1)" }]; r = await put(bad1); ok(r.status === 400, "javascript: link = 400");
   const bad2 = structuredClone(d3); bad2.site.home[0] = bad2.site.home[1]; r = await put(bad2); ok(r.status === 400, "duplicate home slot = 400");
   const bad3 = structuredClone(d3); bad3.site.home[0] = "nope"; r = await put(bad3); ok(r.status === 400, "unknown home painting = 400");
@@ -66,6 +66,36 @@ try {
   const bad5 = structuredClone(d3); bad5.site.pay.upi = "not a upi"; r = await put(bad5); ok(r.status === 400, "bad UPI id = 400");
   const bad6 = structuredClone(d3); bad6.works[0].fcolor = "red"; r = await put(bad6); ok(r.status === 400, "bad frame colour = 400");
   const bad7 = structuredClone(d3); bad7.works[0].fstyle = "gold"; r = await put(bad7); ok(r.status === 400, "unknown carved frame = 400");
+  /* ---------- orders ---------- */
+  const J = { ...H, "content-type": "application/json" };
+  const buyer = { name: "Asha Buyer", phone: "98765 43210", email: "asha@example.com", addr: "12 MG Road", city: "Kochi", pin: "682001" };
+  const order = (items, by = buyer) => fetch(B + "/api/order", { method: "POST", headers: J, body: JSON.stringify({ buyer: by, items }) });
+  r = await fetch(B + "/api/order", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); ok(r.status === 400, "order without x-studio = 400");
+  r = await order([{ type: "original", slug: "test-new", price: 1 }, { type: "print", slug: d3.works[1].slug, size: "A5, true size", price: 1 }]);
+  let o1 = await r.json(); ok(r.status === 200 && /^JJ-\d+$/.test(o1.id) && o1.total === 5000 + 950 + 200, "order made, price from saved art (" + o1.total + ")");
+  r = await order([{ type: "original", slug: "test-new" }]); let e = await r.json(); ok(r.status === 400 && /held/.test(e.error), "same original again = held for 24 h");
+  r = await order([{ type: "print", slug: d3.works[1].slug, size: "A0" }]); ok(r.status === 400, "unknown print size = 400");
+  r = await order([{ type: "original", slug: "vacant" }], { ...buyer, pin: "12" }); ok(r.status === 400, "bad pin = 400");
+  const claim = (id, b) => fetch(B + "/api/order/" + id + "/paid", { method: "POST", headers: J, body: JSON.stringify(b) });
+  r = await claim(o1.id, { utr: "123456789012", email: "other@example.com" }); ok(r.status === 404, "claim with wrong email = 404");
+  r = await claim(o1.id, { utr: "12345", email: "asha@example.com" }); ok(r.status === 400, "short UTR = 400");
+  r = await claim(o1.id, { utr: "123456789012", email: "ASHA@example.com" }); ok(r.status === 200, "buyer sends UTR");
+  r = await fetch(B + "/api/orders", { headers: H }); ok(r.status === 401, "orders list without login = 401");
+  r = await fetch(B + "/api/orders", { headers: C }); let ol = (await r.json()).orders || [];
+  ok(r.status === 200 && ol.length === 1 && ol[0].id === o1.id && ol[0].status === "claimed" && ol[0].utr === "123456789012" && ol[0].buyer.city === "Kochi", "studio sees the claimed order");
+  const setSt = (id, b, h = C) => fetch(B + "/api/orders/" + id, { method: "PUT", headers: { ...h, "content-type": "application/json" }, body: JSON.stringify(b) });
+  r = await setSt(o1.id, { status: "paid" }, H); ok(r.status === 401, "mark paid without login = 401");
+  r = await setSt(o1.id, { status: "shipped", tracking: "X1" }); ok(r.status === 400, "ship before paid = 400");
+  r = await setSt(o1.id, { status: "paid" }); ok(r.status === 200 && (await r.json()).order.status === "paid", "mark paid");
+  let a4 = await (await fetch(B + "/api/art")).json(); ok(a4.works.find(w => w.slug === "test-new").status === "sold", "paid original shows as sold");
+  r = await order([{ type: "original", slug: "test-new" }]); ok(r.status === 400, "sold original cannot be ordered");
+  r = await setSt(o1.id, { status: "shipped" }); ok(r.status === 400, "ship without tracking = 400");
+  r = await setSt(o1.id, { status: "shipped", tracking: "DTDC 123" }); ok(r.status === 200 && (await r.json()).order.tracking === "DTDC 123", "mark shipped with tracking");
+  r = await order([{ type: "original", slug: "vacant" }]); const o2 = await r.json(); ok(r.status === 200, "second order");
+  await setSt(o2.id, { status: "paid" }); r = await setSt(o2.id, { status: "cancelled" }); ok(r.status === 200, "cancel a paid order");
+  a4 = await (await fetch(B + "/api/art")).json(); ok(a4.works.find(w => w.slug === "vacant").status === "available", "cancelled original is on sale again");
+  r = await order([{ type: "original", slug: "vacant" }]); ok(r.status === 200, "cancelled order frees the hold");
+
   r = await fetch(B + "/api/img/test-new-abc", { method: "DELETE", headers: C }); ok(r.status === 200, "delete picture");
   r = await fetch(B + "/img/test-new-abc.webp"); ok(r.status === 404, "deleted picture = 404");
   r = await fetch(B + "/studio"); ok(r.status === 200 && (await r.text()).includes("Open the studio"), "/studio page served");

@@ -165,6 +165,13 @@ form .full{grid-column:1/-1}
 .ways b{font-family:var(--display);font-size:16px;font-weight:600;margin-right:4px}
 @media (max-height:700px){ .ways .eyebrow{display:none} }
 .qr .veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:11px;padding:16px;color:#1C1916;background:rgba(255,255,255,.55)}
+#v-policies{padding:0 max(16px,env(safe-area-inset-left,0px)) 16px;flex-direction:column;justify-content:center;align-items:center}
+.pol{width:100%;max-width:720px;min-height:0;display:flex;flex-direction:column;gap:clamp(10px,2vh,18px)}
+.pol h2{font-family:var(--display);font-weight:300;font-size:clamp(26px,3vw,38px);margin:0}
+.pol .tabs{border-color:var(--line);flex-wrap:wrap}
+.pol .body{min-height:0;display:flex;flex-direction:column;gap:clamp(6px,1.4vh,12px);font-size:clamp(13px,1.9vh,16px);line-height:1.5}
+.pol .body p{margin:0;max-width:62ch}
+.note.bad{color:#E07A62}
 .empty{flex:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:12px}
 .empty p{font-family:var(--display);font-size:24px;margin:0;font-weight:300}
 
@@ -548,11 +555,13 @@ body{background-color:var(--ground);background-image:var(--tex,none);background-
     </section>
 
     <section class="view" id="v-cart" aria-label="Cart"></section>
+    <section class="view" id="v-policies" aria-label="Policies"></section>
   </main>
   <footer class="foot">
     <div class="soc">
       <a href="https://wa.me/919978748249?text=Hello%20Jomy%2C%20I%20saw%20your%20paintings%20on%20your%20website." target="_blank" rel="noopener">WhatsApp</a>
       <a href="https://www.instagram.com/jomysart/" target="_blank" rel="noopener">Instagram</a>
+      <a href="#policies">Policies</a>
     </div>
     <a class="by" href="https://entropyai.hello-entropyai.workers.dev/" target="_blank" rel="noopener"><img src="img/entropy-logo.webp" alt="" width="20" height="20"><span><span class="an">An </span>Entropy AI creation</span></a>
   </footer>
@@ -818,7 +827,7 @@ $("#buy").addEventListener("change", e => { if(e.target.name==="ps") printPick =
 function addCurrent(pi){
   const a = current;
   if(pi===null || pi===-1) addToCart({slug:a.slug, type:"original", label:"Original", price:a.price});
-  else { const p = printSizes(a)[pi]; addToCart({slug:a.slug, type:"print", label:`Print, ${p.name}, ${p.w} × ${p.h} cm`, price:p.price}); }
+  else { const p = printSizes(a)[pi]; addToCart({slug:a.slug, type:"print", size:p.name, label:`Print, ${p.name}, ${p.w} × ${p.h} cm`, price:p.price}); }
 }
 function step(d){ const i = ART.findIndex(a => a===current); location.hash = ART[(i + d + ART.length) % ART.length].slug; }
 $("#prevWork").onclick = () => step(-1); $("#nextWork").onclick = () => step(1); $("#allWorks").onclick = () => location.hash = "works";
@@ -829,7 +838,7 @@ $("#v-work").addEventListener("touchstart", e => touchX = e.touches[0].clientX, 
 $("#v-work").addEventListener("touchend", e => { if(touchX===null) return; const dx = e.changedTouches[0].clientX - touchX; if(Math.abs(dx) > 60 && !$("#wall").classList.contains("on")) step(dx < 0 ? 1 : -1); touchX = null; });
 
 /* ---------- cart view ---------- */
-let orderState = null;
+let orderState = store("jj-order"); /* an order placed but not yet marked paid survives a reload */
 function renderCart(){
   const v = $("#v-cart");
   if(orderState){ renderPay(v); return; }
@@ -849,18 +858,41 @@ function renderCart(){
       <div class="field"><label for="f-city">City</label><input id="f-city" required autocomplete="address-level2"></div>
       <div class="field"><label for="f-pin">PIN code</label><input id="f-pin" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="postal-code"></div>
       <div class="full acts"><button class="btn solid" type="submit">Continue to payment</button></div>
-    </form><div class="note">An original is held for you for 24 hours while you pay.</div></div>`;
+    </form><div class="note">An original is held for you for 24 hours while you pay. Your details are used only for this order: see <a href="#policies">policies</a>.</div><div class="note bad" id="orderMsg" role="alert"></div></div>`;
 }
-$("#v-cart").addEventListener("click", e => { const r = e.target.closest("[data-rm]"); if(r){ cart.splice(+r.dataset.rm,1); saveCart(); renderCart(); } });
+$("#v-cart").addEventListener("click", e => { if(e.target.id==="payBack"){ orderState = null; store("jj-order", null); renderCart(); return; } const r = e.target.closest("[data-rm]"); if(r){ cart.splice(+r.dataset.rm,1); saveCart(); renderCart(); } });
 $("#v-cart").addEventListener("submit", e => {
-  if(e.target.id==="orderForm"){ e.preventDefault();
-    const total = cart.reduce((s,c)=>s+c.price,0) + SHIPPING;
-    orderState = {id:"ART-" + String(1000 + Math.floor(Math.random()*9000)), total, step:"pay"}; renderCart(); }
-  if(e.target.id==="utrForm"){ e.preventDefault(); orderState.step = "done"; cart = []; saveCart(); renderCart(); }
+  if(e.target.id==="orderForm"){ e.preventDefault(); placeOrder(e.target); }
+  if(e.target.id==="utrForm"){ e.preventDefault(); claimPaid(e.target); }
 });
+async function postJSON(url, body){
+  const r = await fetch(url, {method:"POST", headers:{"content-type":"application/json", "x-studio":"1"}, body:JSON.stringify(body)});
+  let j = {}; try{ j = await r.json(); }catch(e){}
+  if(!r.ok) throw new Error(j.error || "Something went wrong. Please try again.");
+  return j;
+}
+async function placeOrder(f){
+  const btn = f.querySelector("[type=submit]"), msg = $("#orderMsg"), v = id => $("#f-" + id).value.trim();
+  const buyer = {name:v("name"), phone:v("phone"), email:v("email"), addr:v("addr"), city:v("city"), pin:v("pin")};
+  if(!SITE.pay.live || !(SITE.pay.upi || SITE.pay.qr)){ orderState = {id:"PREVIEW", total: cart.reduce((s,c)=>s+c.price,0) + SHIPPING, step:"pay", email:buyer.email}; renderCart(); return; }
+  btn.disabled = true; msg.textContent = "";
+  try{
+    const items = cart.map(c => ({type:c.type, slug:c.slug, size: c.size || (c.type==="print" ? c.label.split(", ")[1] : undefined)}));
+    const r = await postJSON("/api/order", {items, buyer});
+    orderState = {id:r.id, total:r.total, step:"pay", email:buyer.email}; store("jj-order", orderState); renderCart();
+  }catch(err){ msg.textContent = err.message; btn.disabled = false; }
+}
+async function claimPaid(f){
+  const btn = f.querySelector("[type=submit]"), utr = $("#f-utr").value.trim();
+  if(orderState.id === "PREVIEW"){ orderState.step = "done"; cart = []; saveCart(); renderCart(); return; }
+  btn.disabled = true;
+  try{ await postJSON("/api/order/" + orderState.id + "/paid", {utr, email:orderState.email});
+    orderState.step = "done"; cart = []; saveCart(); store("jj-order", null); renderCart(); }
+  catch(err){ btn.disabled = false; let m = f.querySelector(".note"); if(!m){ m = document.createElement("div"); m.className = "note bad full"; f.append(m); } m.textContent = err.message; }
+}
 function renderPay(v){
   if(orderState.step==="done"){
-    v.innerHTML = `<div class="empty"><div class="eyebrow">Order ${orderState.id}</div><p>Thank you. Jomy will check the payment and confirm by email within a day.</p>
+    v.innerHTML = `<div class="empty"><div class="eyebrow">Order ${orderState.id}</div><p>Thank you. Jomy will check the payment and confirm by email within a day.</p><div class="note">Keep your order number. Questions: see <a href="#policies">policies</a>.</div>
       <button class="btn solid" type="button" id="doneBtn">Back to the works</button></div>`;
     $("#doneBtn").onclick = () => { orderState = null; location.hash = "works"; }; return;
   }
@@ -892,9 +924,33 @@ function renderPayLive(v){
     <form id="utrForm" style="grid-template-columns:1fr auto;align-items:end">
       <div class="field"><label for="f-utr">UPI reference number (12 digits)</label><input id="f-utr" required inputmode="numeric" pattern="[0-9]{12}" placeholder="from your UPI app's receipt"></div>
       <button class="btn solid" type="submit">I have paid</button>
-    </form></div>`;
+    </form><div class="note">Not paying now? <button class="linkish" type="button" id="payBack">Back to the cart</button> (the original stays held for 24 hours).</div></div>`;
   if(upi) try{ new QRCode($("#qrBox"), {text:upi, width:200, height:200}); }catch(e){}
 }
+
+/* ---------- policies (shipping, returns, privacy, seller) ---------- */
+const CONTACT_EMAIL = ""; /* Jomy's email for orders and complaints; WhatsApp is shown until it is set */
+let polTab = "shipping";
+function renderPolicies(){
+  const wa = `<a href="https://wa.me/919978748249" target="_blank" rel="noopener">WhatsApp</a>`;
+  const reach = CONTACT_EMAIL ? `<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>` : wa;
+  const T = {
+    shipping:["Shipping",[`Jomy packs every order herself and sends it by tracked courier anywhere in India. The courier fee is ${inr(SHIPPING)} per order and is shown in the cart before you pay.`,
+      `Orders are sent within 7 days of the payment being confirmed, and usually arrive 3 to 7 days later. You get the tracking number by email.`,
+      `You pay by UPI straight to Jomy. She checks each payment by hand and confirms your order by email within a day. All prices are in rupees.`]],
+    returns:["Returns & refunds",[`Each original is one of a kind, so originals cannot be returned or exchanged.`,
+      `If a work arrives damaged, send a photo of the parcel and the work within 48 hours of delivery. A damaged print is printed again and sent free. A damaged original is refunded in full once it is sent back.`,
+      `You can cancel any order before it is sent, for a full refund. Refunds go back to your UPI account within 7 days.`]],
+    privacy:["Privacy",[`For an order we keep your name, phone, email, address and UPI reference, only to deliver the order and answer questions about it. Your address is shared only with the courier. Nothing is sold or used for ads.`,
+      `Order details are kept for 3 years for accounts, then deleted. To see, correct or delete your details, write to ${reach}.`,
+      `A wall photo you use in "See it on a wall" stays on your phone or computer and is never uploaded.`]],
+    contact:["Seller & complaints",[`Seller: Jomy Johnson, Ahmedabad, Gujarat, India.`,
+      `For questions or complaints about an order (grievance contact: Jomy Johnson), write to ${reach}. We reply within 48 hours and settle complaints within a month.`]]
+  };
+  $("#v-policies").innerHTML = `<div class="pol"><h2>Policies</h2><div class="tabs" role="tablist">${Object.entries(T).map(([k,[t]]) => `<button type="button" role="tab" data-pol="${k}" aria-selected="${k===polTab}">${t}</button>`).join("")}</div>
+    <div class="body" role="tabpanel">${T[polTab][1].map(x => `<p>${x}</p>`).join("")}</div></div>`;
+}
+$("#v-policies").addEventListener("click", e => { const b = e.target.closest("[data-pol]"); if(b){ polTab = b.dataset.pol; renderPolicies(); } });
 
 /* ---------- wall try-on ---------- */
 const W = {art:null, artImg:null, room:null, roomImg:null, sizeIdx:-1, frame:"none", pos:null, own:null, ownScale:null, handles:null, drag:null};
@@ -981,7 +1037,7 @@ $("#wallCanvas").addEventListener("pointermove", e => { if(!W.drag) return; cons
 addEventListener("pointerup", () => { W.drag = null; $("#wallCanvas").style.cursor = "grab"; });
 
 /* ---------- router ---------- */
-const VIEWS = ["home","works","about","cart"];
+const VIEWS = ["home","works","about","cart","policies"];
 /* look for the feedback round: ?dir=a|b|c, or the switcher; remembered per viewer */
 let DIR = "d"; /* final look: D. Salon (Ritik, 26 Nov 2026) */
 function setDir(d){ DIR = d; document.documentElement.dataset.dir = d; store("jj-dir", d);
@@ -1003,6 +1059,7 @@ function route(){
   } else lastWork = null;
   if(name==="cart") renderCart();
   if(name==="about") fitAbout();
+  if(name==="policies") renderPolicies();
   
 }
 addEventListener("hashchange", route);

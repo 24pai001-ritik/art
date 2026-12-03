@@ -140,6 +140,31 @@ form.fields{min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:clamp(6p
 .mrow{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.7fr 1.3fr;gap:8px}
 .lock{grid-column:1/-1;display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--muted);border:1px solid var(--line);padding:8px 10px;border-radius:2px}
 .lock input{width:22px;height:22px;flex:none}
+.badge{display:inline-block;min-width:18px;margin-left:6px;padding:1px 5px;border-radius:9px;background:var(--ochre);color:#1C1917;font-size:12px;font-weight:600;line-height:16px}
+.badge:empty{display:none}
+.ofilter{display:flex;gap:6px;margin-left:auto}
+.ofilter .btn{min-height:34px;padding:4px 12px;font-size:14px}
+.ofilter .btn[aria-pressed="true"]{border-color:var(--ochre);color:var(--ochre)}
+.orows{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+.orow{display:grid;grid-template-columns:5.5em 4.5em minmax(0,1fr) 6em 11em;gap:10px;align-items:center;text-align:left;background:var(--field);border:1px solid var(--line);border-radius:2px;padding:8px 12px;min-height:44px}
+.orow:hover,.orow:focus-visible{border-color:var(--ochre)}
+.orow b{font-weight:600}
+.orow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orow .muted,.ost.muted{color:var(--muted)}
+.ost{font-size:13px;letter-spacing:.04em}
+.ost.claimed,.ost.paid{color:var(--ochre)}
+.ost.shipped{color:var(--ok)}
+.ost.cancelled{color:var(--bad)}
+.oempty{color:var(--muted);margin:auto;text-align:center;max-width:36em}
+.odet{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:clamp(10px,2vw,28px);align-content:start}
+.odet .box{border:1px solid var(--line);border-radius:2px;padding:10px 14px;display:flex;flex-direction:column;gap:4px;min-height:0}
+.odet .k{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.odet .it{display:flex;justify-content:space-between;gap:10px}
+.odet .tot{border-top:1px solid var(--line);padding-top:4px;margin-top:2px}
+.odet .utr{font:600 18px/1.2 ui-monospace,Consolas,monospace;letter-spacing:.06em}
+.odet .check{font-size:13px;color:var(--muted)}
+#oact{justify-content:flex-start;flex-wrap:wrap;align-items:center}
+#oact input{background:var(--field);border:1px solid var(--line);padding:9px 12px;border-radius:2px;min-height:42px;width:min(260px,100%)}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#2A2420;border:1px solid var(--line);padding:10px 18px;border-radius:2px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
 .toast.on{opacity:1}
 .toast.bad{border-color:var(--bad);color:var(--bad)}
@@ -165,8 +190,13 @@ form.fields{min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:clamp(6p
   .qrbox .q{width:72px}
   #paypane>label.f>span{display:none}
   .lock .more{display:none} .lock{padding:6px 8px;font-size:12px} #paypane{gap:6px}
+  .orow{grid-template-columns:5em minmax(0,1fr) 5.5em;grid-template-rows:auto auto;gap:2px 8px;padding:6px 10px}
+  .orow .dt{display:none} .orow .ost{grid-column:1/-1;font-size:12px}
+  .odet{grid-template-columns:1fr;gap:8px} .odet .box{padding:8px 10px;gap:2px;font-size:14px}
+  .odet .check{display:none}
 }
 @media (max-height:700px){ .pane .f textarea{max-height:9vh} .hub span{display:none} }
+@media (max-height:640px){ .odet .box{padding:6px 10px;gap:1px;font-size:14px} .odet .k{display:none} }
 @media (max-height:560px){ .photo .pic{display:none} .edit{grid-template-rows:auto auto} .hint{display:none} }
 </style>
 </head>
@@ -188,6 +218,7 @@ form.fields{min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:clamp(6p
   <button class="btn" type="button" data-go="list">Paintings</button>
   <button class="btn" type="button" data-go="site">Site</button>
   <button class="btn" type="button" data-go="prices">Prices</button>
+  <button class="btn" type="button" data-go="orders">Orders<span class="badge" id="obadge"></span></button>
   <a class="btn" href="/#works" target="_blank" rel="noopener" style="text-decoration:none;display:flex;align-items:center">View site</a>
   <button class="btn" type="button" id="logout">Log out</button>
 </header>
@@ -273,6 +304,17 @@ form.fields{min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:clamp(6p
   <div class="actions"><button class="btn main" type="button" id="paysave">Save</button><button class="btn" type="button" data-go="site">Back</button></div>
 </section>
 
+<section class="screen" id="orders" aria-labelledby="oh">
+  <div class="listhead"><h2 id="oh">Orders</h2><div class="ofilter" role="group" aria-label="Show"><button class="btn" type="button" data-of="open">To do</button><button class="btn" type="button" data-of="done">Done</button></div><div class="pager" id="opager"></div></div>
+  <div class="orows" id="orows"></div>
+</section>
+
+<section class="screen" id="order" aria-labelledby="odh">
+  <div class="listhead"><h2 id="odh">Order</h2><span class="ost" id="odst"></span></div>
+  <div class="odet" id="odet"></div>
+  <div class="actions" id="oact"></div>
+</section>
+
 <div class="toast" id="toast" role="status"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
 
@@ -293,13 +335,14 @@ async function api(path, opt = {}){
 function show(s){
   screen = s;
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === s || (e.id === "topbar" && s !== "login")));
-  document.querySelectorAll(".bar [data-go]").forEach(b => b.toggleAttribute("aria-current", b.dataset.go === s || (s==="edit" && b.dataset.go==="list") || (SITE_SCREENS.includes(s) && b.dataset.go==="site")));
+  document.querySelectorAll(".bar [data-go]").forEach(b => b.toggleAttribute("aria-current", b.dataset.go === s || (s==="edit" && b.dataset.go==="list") || (SITE_SCREENS.includes(s) && b.dataset.go==="site") || (s==="order" && b.dataset.go==="orders")));
   if(s === "list") drawList();
   if(s === "prices") drawPrices();
   if(s === "arrange"){ aorder = data.works.map(a => a.slug); apage = 0; drawArrange(); }
   if(s === "home"){ hs = data.site.home.slice(); htex = data.site.frame.tex; drawHome(); }
   if(s === "about"){ ab = structuredClone(data.site.about); drawAbout(); }
   if(s === "pay"){ pay = structuredClone(data.site.pay); qrPick = null; drawPay(); }
+  if(s === "orders") loadOrders();
 }
 document.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if(g) show(g.dataset.go); });
 
@@ -573,7 +616,9 @@ function drawPay(){
     [0,1,2].slice(0, Math.min(3, P.methods.filter(x => x && (x.name || x.text || x.url)).length + 1)).map(i => `<div class="mrow"><label class="f"><input data-m="${i}" data-mk="name" maxlength="40" placeholder="${["Bank transfer","Payment link","Cash on pickup"][i]}" value="${esc(m(i).name)}" aria-label="Way ${i+1} name"></label>
       <label class="f wide"><input data-m="${i}" data-mk="text" maxlength="200" placeholder="Details buyers should see" value="${esc(m(i).text)}" aria-label="Way ${i+1} details"></label>
       <label class="f"><input data-m="${i}" data-mk="url" maxlength="300" placeholder="https:// link (optional)" value="${esc(m(i).url)}" aria-label="Way ${i+1} link"></label></div>`).join("") +
-    `<label class="lock"><input type="checkbox" disabled ${P.live ? "checked" : ""}><span><b style="color:var(--ink)">Take real payments: off.</b> <span class="more">Buyers still see a preview QR. </span>This turns on after orders are saved on the website and Ritik switches it on.</span></label>`;
+    (P.live
+      ? `<label class="lock"><input type="checkbox" disabled checked><span><b style="color:var(--ink)">Take real payments: on.</b> ${P.upi || P.qr ? `<span class="more">Buyers pay to this UPI ID or QR. </span>Check each payment in your bank app, then mark it paid under Orders.` : `<b style="color:var(--bad)">Add your UPI ID or QR, or buyers cannot pay.</b>`}</span></label>`
+      : `<label class="lock"><input type="checkbox" disabled><span><b style="color:var(--ink)">Take real payments: off.</b> <span class="more">Buyers still see a preview QR. </span>Ask Ritik to switch it on.</span></label>`);
 }
 $("#paypane").addEventListener("input", e => { const d = e.target.dataset; if(d.m !== undefined){ const i = +d.m; pay.methods[i] = pay.methods[i] || {name:"", text:"", url:""}; pay.methods[i][d.mk] = e.target.value;
     if(document.querySelectorAll("#paypane .mrow").length < 3 && i === document.querySelectorAll("#paypane .mrow").length - 1 && e.target.value.length === 1){ const at = e.target.selectionStart, key = `[data-m="${i}"][data-mk="${d.mk}"]`; drawPay(); const el = $("#paypane " + key); el.focus(); el.setSelectionRange(at, at); } }
@@ -597,22 +642,82 @@ $("#paysave").addEventListener("click", async () => {
   try{
     const old = data.site.pay.qr; let qr = P.qr;
     if(qrPick){ qr = "qr-" + tag(); await putImg(qr, qrPick); }
-    const next = structuredClone(data); next.site.pay = {upi: P.upi, payee: t(P.payee), qr, methods, live: false};
+    const next = structuredClone(data); next.site.pay = {upi: P.upi, payee: t(P.payee), qr, methods, live: !!data.site.pay.live};
     await saveArt(next); pay.qr = qr; qrPick = null;
     if(old && old !== qr) api("/api/img/" + old, {method:"DELETE"}).catch(()=>{});
-    toast("Saved. Buyers will see these once real payments are switched on."); drawPay();
+    toast(data.site.pay.live ? "Saved. Buyers see these on the pay screen now." : "Saved. Buyers will see these once real payments are switched on."); drawPay();
   }catch(err){ toast(err.message, true); }
 });
 
 let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if(screen === "list") drawList(); if(screen === "arrange") drawArrange(); }, 120); });
 
 
+/* ---------- orders ---------- */
+let orders = [], ofilter = "open", opage = 0, ocur = null;
+const OST = {awaiting:"Not paid yet", claimed:"Says paid: check bank", paid:"Paid: to ship", shipped:"Shipped", cancelled:"Cancelled"};
+const ODONE = ["shipped","cancelled"];
+const day = t => new Date(t).toLocaleDateString("en-IN", {day:"numeric", month:"short"});
+const when = t => new Date(t).toLocaleString("en-IN", {day:"numeric", month:"short", hour:"numeric", minute:"2-digit"});
+function badge(){ const n = orders.filter(o => o.status === "claimed" || o.status === "paid").length; $("#obadge").textContent = n || ""; }
+async function loadOrders(){
+  try{ orders = (await api("/api/orders")).orders || []; }catch(err){ toast(err.message, true); }
+  badge(); drawOrders();
+}
+function drawOrders(){
+  document.querySelectorAll("[data-of]").forEach(b => b.setAttribute("aria-pressed", b.dataset.of === ofilter));
+  const list = orders.filter(o => ofilter === "done" ? ODONE.includes(o.status) : !ODONE.includes(o.status));
+  const box = $("#orows"), rowH = innerWidth <= 700 ? 58 : 50;
+  const per = Math.max(3, Math.floor((box.clientHeight || innerHeight * .6) / (rowH + 6)));
+  const pages = Math.max(1, Math.ceil(list.length / per)); opage = Math.min(opage, pages - 1);
+  box.innerHTML = list.length ? list.slice(opage*per, opage*per + per).map(o => `<button class="orow" type="button" data-oid="${o.id}">
+      <b>${o.id}</b><span class="dt muted">${day(o.at)}</span><span class="nm">${esc(o.buyer.name)} <span class="muted">· ${o.items.length} item${o.items.length > 1 ? "s" : ""}</span></span><b>${inr(o.total)}</b><span class="ost ${o.status}">${OST[o.status]}</span></button>`).join("")
+    : `<p class="oempty">${ofilter === "done" ? "No shipped or cancelled orders yet." : "No orders to look at. When someone buys, the order shows here, and you get the money straight in your UPI."}</p>`;
+  $("#opager").innerHTML = pages > 1 ? `<button class="btn" type="button" data-pg="-1" ${opage?"":"disabled"} aria-label="Previous page">&lsaquo;</button><span>${opage+1} / ${pages}</span><button class="btn" type="button" data-pg="1" ${opage<pages-1?"":"disabled"} aria-label="Next page">&rsaquo;</button>` : "";
+}
+$("#orders").addEventListener("click", e => {
+  const f = e.target.closest("[data-of]"); if(f){ ofilter = f.dataset.of; opage = 0; drawOrders(); return; }
+  const pg = e.target.closest("[data-pg]"); if(pg){ opage += +pg.dataset.pg; drawOrders(); return; }
+  const r = e.target.closest("[data-oid]"); if(r){ ocur = orders.find(o => o.id === r.dataset.oid); show("order"); drawOrder(); }
+});
+function drawOrder(){
+  const o = ocur, b = o.buyer;
+  $("#odh").textContent = "Order " + o.id;
+  $("#odst").className = "ost " + o.status; $("#odst").textContent = OST[o.status];
+  $("#odet").innerHTML = `<div class="box"><span class="k">Send to</span><b>${esc(b.name)}</b><span>${esc(b.addr)}, ${esc(b.city)} ${esc(b.pin)}</span>
+      <a href="tel:${esc(b.phone.replace(/\s/g,""))}">${esc(b.phone)}</a><a href="mailto:${esc(b.email)}">${esc(b.email)}</a><span class="muted">Ordered ${when(o.at)}</span></div>
+    <div class="box"><span class="k">Items</span>${o.items.map(i => `<div class="it"><span>${esc(i.title)} <span class="muted">· ${esc(i.label)}</span></span><span>${inr(i.price)}</span></div>`).join("")}
+      <div class="it"><span class="muted">Courier</span><span>${inr(o.shipping)}</span></div><div class="it tot"><b>Total</b><b>${inr(o.total)}</b></div>
+      <span class="k" style="margin-top:6px">UPI reference (UTR)</span>${o.utr ? `<span class="utr">${esc(o.utr)}</span><span class="check">Open your bank app and find ${inr(o.total)} with this number before you mark it paid.</span>` : `<span class="muted">The buyer has not sent one yet.</span>`}
+      ${o.tracking ? `<span class="k" style="margin-top:6px">Tracking</span><span>${esc(o.tracking)}</span>` : ""}</div>`;
+  const a = [];
+  if(o.status === "awaiting" || o.status === "claimed") a.push(`<button class="btn main" type="button" data-oa="paid">Mark paid</button>`);
+  if(o.status === "paid") a.push(`<input id="otrack" maxlength="80" placeholder="Courier tracking number" aria-label="Courier tracking number"><button class="btn main" type="button" data-oa="shipped">Mark shipped</button>`);
+  if(!ODONE.includes(o.status)) a.push(`<button class="btn bad" type="button" data-oa="cancelled">Cancel order</button>`);
+  a.push(`<button class="btn" type="button" data-go="orders">Back</button>`);
+  $("#oact").innerHTML = a.join("");
+}
+$("#oact").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-oa]"); if(!btn) return;
+  const st = btn.dataset.oa, o = ocur, body = {status: st};
+  if(st === "paid" && !confirm(`Did ${inr(o.total)} reach your bank${o.utr ? " with UTR " + o.utr : ""}? Only mark it paid after you see the money.`)) return;
+  if(st === "cancelled" && !confirm(o.status === "paid" ? `Cancel ${o.id}? Send the buyer's ${inr(o.total)} back by UPI within 7 days.` : `Cancel ${o.id}?`)) return;
+  if(st === "shipped"){ body.tracking = ($("#otrack").value || "").trim(); if(!body.tracking) return toast("Add the courier tracking number.", true); }
+  btn.disabled = true;
+  try{
+    const r = await api("/api/orders/" + o.id, {method:"PUT", headers:{"content-type":"application/json"}, body:JSON.stringify(body)});
+    ocur = r.order; orders = orders.map(x => x.id === ocur.id ? ocur : x); badge();
+    if(st === "paid" || st === "cancelled") await load(); /* originals change to sold; keep the studio copy in step */
+    toast({paid:"Marked paid. Originals in it now show as sold.", shipped:"Marked shipped.", cancelled: o.status === "paid" ? "Cancelled. The original is on sale again; send the money back by UPI." : "Order cancelled."}[st]);
+    drawOrder();
+  }catch(err){ toast(err.message, true); btn.disabled = false; }
+});
+
 /* start: already logged in? */
 (async () => {
   try{
     const me = await (await fetch("/api/me", {cache:"no-store"})).json();
     if(!me.ready) $("#loginMsg").textContent = "The studio password has not been set up yet.";
-    if(me.ok){ await load(); show("list"); return; }
+    if(me.ok){ await load(); show("list"); api("/api/orders").then(j => { orders = j.orders || []; badge(); }).catch(()=>{}); return; }
   }catch(e){ $("#loginMsg").textContent = "Could not reach the website. Check the internet and reload."; }
   show("login");
 })();
