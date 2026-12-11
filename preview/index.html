@@ -390,6 +390,7 @@ body{background-color:var(--ground);background-image:var(--tex,none);background-
 .noframe{color:var(--ink);opacity:.85}
 .paid-ok span{color:#8DBF8B;margin-right:6px}
 .empty .note{max-width:44em}
+#waBtn{max-width:100%;white-space:normal;text-align:center;line-height:1.35}
 @media (max-height:620px){ .trust,.cue{display:none} }
 :root[data-dir="d"] .tile .cap{font-size:13px}
 :root[data-dir="d"] .tile .cap i{font-size:17px;color:var(--ink)}
@@ -877,16 +878,26 @@ async function postJSON(url, body){
 async function placeOrder(f){
   const btn = f.querySelector("[type=submit]"), msg = $("#orderMsg"), v = id => $("#f-" + id).value.trim();
   const buyer = {name:v("name"), phone:v("phone"), email:v("email"), addr:v("addr"), city:v("city"), pin:v("pin")};
-  if(!SITE.pay.live || !(SITE.pay.upi || SITE.pay.qr)){ orderState = {id:"PREVIEW", total: cart.reduce((s,c)=>s+c.price,0) + SHIPPING, step:"pay", email:buyer.email}; renderCart(); return; }
+  if(!SITE.pay.live || !(SITE.pay.upi || SITE.pay.qr)){ orderState = {id:"PREVIEW", total: cart.reduce((s,c)=>s+c.price,0) + SHIPPING, step:"pay", email:buyer.email, buyer, items: orderLines()}; renderCart(); return; }
   btn.disabled = true; msg.textContent = "";
   try{
     const items = cart.map(c => ({type:c.type, slug:c.slug, size: c.size || (c.type==="print" ? c.label.split(", ")[1] : undefined)}));
     const r = await postJSON("/api/order", {items, buyer});
-    orderState = {id:r.id, total:r.total, step:"pay", email:buyer.email}; store("jj-order", orderState); renderCart();
+    orderState = {id:r.id, total:r.total, step:"pay", email:buyer.email, buyer, items: orderLines()}; store("jj-order", orderState); renderCart();
   }catch(err){ msg.textContent = err.message; btn.disabled = false; }
+}
+/* what the buyer ordered, kept for the WhatsApp message to Jomy */
+function orderLines(){ return cart.map(c => ({title: bySlug[c.slug] ? bySlug[c.slug].title : c.slug, label: c.label, price: c.price})); }
+const JOMY_WA = "919978748249";
+function waOrderLink(o){
+  const b = o.buyer || {}, lines = (o.items || []).map((x, i) => `${i+1}. ${x.title}: ${x.label}, ${inr(x.price)}`);
+  const t = [`New order ${o.id}`, ...lines, `Courier: ${inr(SHIPPING)}`, `Total paid: ${inr(o.total)}`, `UPI reference (UTR): ${o.utr || "-"}`, ``,
+    `Name: ${b.name || ""}`, `Phone: ${b.phone || ""}`, `Email: ${b.email || ""}`, `Address: ${[b.addr, b.city, b.pin].filter(Boolean).join(", ")}`].join("\n");
+  return `https://wa.me/${JOMY_WA}?text=${encodeURIComponent(t)}`;
 }
 async function claimPaid(f){
   const btn = f.querySelector("[type=submit]"), utr = $("#f-utr").value.trim();
+  orderState.utr = utr;
   if(orderState.id === "PREVIEW"){ orderState.step = "done"; cart = []; saveCart(); renderCart(); return; }
   btn.disabled = true;
   try{ await postJSON("/api/order/" + orderState.id + "/paid", {utr, email:orderState.email});
@@ -895,8 +906,9 @@ async function claimPaid(f){
 }
 function renderPay(v){
   if(orderState.step==="done"){
-    v.innerHTML = `<div class="empty"><div class="eyebrow">Order ${orderState.id}</div><p class="paid-ok"><span aria-hidden="true">&#10003;</span> Payment successful. Thank you!</p><div class="note">Your order is placed and your artwork is on its way to you. Jomy will check the payment, pack it with care and send it by tracked courier within 7 days. You will get the tracking number by email.</div><div class="note">Keep your order number <b>${orderState.id}</b>. Questions: see <a href="#policies">policies</a>.</div>
-      <button class="btn solid" type="button" id="doneBtn">Back to the works</button></div>`;
+    v.innerHTML = `<div class="empty"><div class="eyebrow">Order ${orderState.id}</div><p class="paid-ok"><span aria-hidden="true">&#10003;</span> Payment successful. Thank you!</p><div class="note">Your order is placed and your artwork is on its way to you. Jomy will check the payment, pack it with care and send it by tracked courier within 7 days. You will get the tracking number by email.</div><a class="btn solid" id="waBtn" href="${waOrderLink(orderState)}" target="_blank" rel="noopener">Send my order to Jomy on WhatsApp</a>
+      <div class="note">WhatsApp opens with your order filled in. Just tap send. Keep your order number <b>${orderState.id}</b>. Questions: see <a href="#policies">policies</a>.</div>
+      <button class="btn" type="button" id="doneBtn">Back to the works</button></div>`;
     $("#doneBtn").onclick = () => { orderState = null; location.hash = "works"; }; return;
   }
   if(SITE.pay.live && (SITE.pay.upi || SITE.pay.qr)){ renderPayLive(v); return; }
