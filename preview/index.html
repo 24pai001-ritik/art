@@ -387,6 +387,9 @@ body{background-color:var(--ground);background-image:var(--tex,none);background-
 #v-about.fit4 .cv div:nth-child(n+4){display:none} #v-about.fit4 .about-text p{font-size:13px!important}
 .how{margin:0;padding-left:20px;font-size:14px;line-height:1.6;max-width:46ch}
 .trust{margin-top:-2px}
+.noframe{color:var(--ink);opacity:.85}
+.paid-ok span{color:#8DBF8B;margin-right:6px}
+.empty .note{max-width:44em}
 @media (max-height:620px){ .trust,.cue{display:none} }
 :root[data-dir="d"] .tile .cap{font-size:13px}
 :root[data-dir="d"] .tile .cap i{font-size:17px;color:var(--ink)}
@@ -816,7 +819,7 @@ function renderBuy(){
     body = `<div class="sizes" role="radiogroup" aria-label="Print size">${ps.map((p,i)=>`<label><span><input type="radio" name="ps" value="${i}" ${i===printPick?"checked":""}>${p.name} · ${p.w} × ${p.h} cm</span><span>${inr(p.price)}</span></label>`).join("")}</div>
       <div class="acts"><button class="btn solid" type="button" id="addBtn">Add print to cart</button><button class="btn" type="button" id="wallBtn">See it on your wall</button></div>`;
   }
-  b.innerHTML = tabs + body + `<div class="note trust">Pay by UPI after you order. Sent by tracked courier in India, ${inr(SHIPPING)} shipping.</div>`;
+  b.innerHTML = tabs + body + `<div class="note noframe">The frame you see is only for display. The work is sent without a frame.</div><div class="note trust">Pay by UPI after you order. Sent by tracked courier in India, ${inr(SHIPPING)} shipping.</div>`;
 }
 $("#buy").addEventListener("click", e => {
   const t = e.target.closest("[data-tab]"); if(t){ buyTab = t.dataset.tab; renderBuy(); return; }
@@ -858,7 +861,7 @@ function renderCart(){
       <div class="field"><label for="f-city">City</label><input id="f-city" required autocomplete="address-level2"></div>
       <div class="field"><label for="f-pin">PIN code</label><input id="f-pin" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="postal-code"></div>
       <div class="full acts"><button class="btn solid" type="submit">Continue to payment</button></div>
-    </form><div class="note">An original is held for you for 24 hours while you pay. Your details are used only for this order: see <a href="#policies">policies</a>.</div><div class="note bad" id="orderMsg" role="alert"></div></div>`;
+    </form><div class="note">Works are sent without a frame. An original is held for you for 24 hours while you pay. Your details are used only for this order: see <a href="#policies">policies</a>.</div><div class="note bad" id="orderMsg" role="alert"></div></div>`;
 }
 $("#v-cart").addEventListener("click", e => { if(e.target.id==="payBack"){ orderState = null; store("jj-order", null); renderCart(); return; } const r = e.target.closest("[data-rm]"); if(r){ cart.splice(+r.dataset.rm,1); saveCart(); renderCart(); } });
 $("#v-cart").addEventListener("submit", e => {
@@ -892,7 +895,7 @@ async function claimPaid(f){
 }
 function renderPay(v){
   if(orderState.step==="done"){
-    v.innerHTML = `<div class="empty"><div class="eyebrow">Order ${orderState.id}</div><p>Thank you. Jomy will check the payment and confirm by email within a day.</p><div class="note">Keep your order number. Questions: see <a href="#policies">policies</a>.</div>
+    v.innerHTML = `<div class="empty"><div class="eyebrow">Order ${orderState.id}</div><p class="paid-ok"><span aria-hidden="true">&#10003;</span> Payment successful. Thank you!</p><div class="note">Your order is placed and your artwork is on its way to you. Jomy will check the payment, pack it with care and send it by tracked courier within 7 days. You will get the tracking number by email.</div><div class="note">Keep your order number <b>${orderState.id}</b>. Questions: see <a href="#policies">policies</a>.</div>
       <button class="btn solid" type="button" id="doneBtn">Back to the works</button></div>`;
     $("#doneBtn").onclick = () => { orderState = null; location.hash = "works"; }; return;
   }
@@ -935,7 +938,7 @@ function renderPolicies(){
   const wa = `<a href="https://wa.me/919978748249" target="_blank" rel="noopener">WhatsApp</a>`;
   const reach = CONTACT_EMAIL ? `<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>` : wa;
   const T = {
-    shipping:["Shipping",[`Jomy packs every order herself and sends it by tracked courier anywhere in India. The courier fee is ${inr(SHIPPING)} per order and is shown in the cart before you pay.`,
+    shipping:["Shipping",[`Jomy packs every order herself and sends it by tracked courier anywhere in India. The courier fee is ${inr(SHIPPING)} per order and is shown in the cart before you pay. Works are sent without a frame: the frames on this site are only for display.`,
       `Orders are sent within 7 days of the payment being confirmed, and usually arrive 3 to 7 days later. You get the tracking number by email.`,
       `You pay by UPI straight to Jomy. She checks each payment by hand and confirms your order by email within a day. All prices are in rupees.`]],
     returns:["Returns & refunds",[`Each original is one of a kind, so originals cannot be returned or exchanged.`,
